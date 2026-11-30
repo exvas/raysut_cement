@@ -122,13 +122,18 @@ def set_holiday_lists(company, prefix, weekly_off, years, result):
 
 
 @frappe.whitelist(methods=["POST"])
-def assign_employee_holiday_lists(employee_numbers, prefix, weekly_off=None, years=None):
-	"""Give these employees their own "<prefix> <year>" lists (e.g. shift workers whose off days come
-	from the roster), over the company's. HRMS 16 reads an Employee assignment, older HRMS the
-	employee's Holiday List field."""
+def assign_employee_holiday_lists(employee_numbers, prefix=None, weekly_off=None, years=None):
+	"""Give these employees their own "<prefix> <year>" lists over the company's: a weekly off of their
+	own (work schedule), or none for staff whose off days come from the roster. Without a prefix they go
+	back to the company's lists. A different list assigned to them before is cancelled.
+
+	HRMS 16 reads an Employee assignment; the employee's Holiday List field is set as well (to this
+	year's list), which older HRMS and the attendance dashboard read."""
 	frappe.only_for("System Manager")
 	result = {"done": [], "errors": []}
-	lists = make_holiday_lists(prefix, frappe.parse_json(weekly_off or "[]"), frappe.parse_json(years or "[]"), result)
+	lists = make_holiday_lists(prefix, frappe.parse_json(weekly_off or "[]"), frappe.parse_json(years or "[]"), result) if prefix else []
+	ours = {name for _, name in lists}
+	this_year = next((name for year, name in lists if year == getdate().year), lists[0][1] if lists else None)
 	by_assignment = frappe.db.exists("DocType", "Holiday List Assignment")
 	count = 0
 	for number in frappe.parse_json(employee_numbers):
@@ -136,19 +141,25 @@ def assign_employee_holiday_lists(employee_numbers, prefix, weekly_off=None, yea
 		if not employee:
 			result["errors"].append(f"{number}: not on the system")
 			continue
-		if not by_assignment:
-			frappe.db.set_value("Employee", employee, "holiday_list", lists[0][1])
-			count += 1
-			continue
-		for year, name in lists:
-			if frappe.db.exists("Holiday List Assignment", {"assigned_to": employee, "holiday_list": name, "docstatus": 1}):
-				continue
-			frappe.get_doc({
-				"doctype": "Holiday List Assignment", "applicable_for": "Employee", "assigned_to": employee,
-				"holiday_list": name, "from_date": f"{year}-01-01",
-			}).submit()
+		if frappe.db.get_value("Employee", employee, "holiday_list") != this_year:
+			frappe.db.set_value("Employee", employee, "holiday_list", this_year)
+		if by_assignment:
+			for a in frappe.get_all(
+				"Holiday List Assignment",
+				{"applicable_for": "Employee", "assigned_to": employee, "docstatus": 1},
+				["name", "holiday_list"],
+			):
+				if a.holiday_list not in ours:
+					frappe.get_doc("Holiday List Assignment", a.name).cancel()
+			for year, name in lists:
+				if frappe.db.exists("Holiday List Assignment", {"assigned_to": employee, "holiday_list": name, "docstatus": 1}):
+					continue
+				frappe.get_doc({
+					"doctype": "Holiday List Assignment", "applicable_for": "Employee", "assigned_to": employee,
+					"holiday_list": name, "from_date": f"{year}-01-01",
+				}).submit()
 		count += 1
-	result["done"].append(f"{count} employees on {prefix}")
+	result["done"].append(f"{count} employees on {prefix or 'the company lists'}")
 	return result
 
 
