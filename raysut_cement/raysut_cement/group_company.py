@@ -276,6 +276,56 @@ def import_employees(rows, company, branch=None, shifts=None, move=None):
 
 
 @frappe.whitelist(methods=["POST"])
+def set_branches(company, rows, others=None):
+	"""rows: [[employee_number, branch, grade or ""]] for the people a site list names; others: the
+	branch every other employee of the company gets. Branches and grades are created as needed."""
+	frappe.only_for("System Manager")
+	result = {"updated": 0, "others": 0, "errors": []}
+	numbers = dict(frappe.get_all("Employee", {"company": company, "employee_number": ("is", "set")}, ["employee_number", "name"], as_list=1))
+	named = set()
+	for number, branch, grade in frappe.parse_json(rows):
+		employee = numbers.get(cstr(number))
+		if not employee:
+			result["errors"].append(f"{number}: not an employee of {company}")
+			continue
+		values = {"branch": ensure_branch(branch)}
+		if cstr(grade).strip():
+			values["grade"] = ensure_grade(grade)
+		frappe.db.set_value("Employee", employee, values)
+		named.add(employee)
+		result["updated"] += 1
+	if others:
+		branch = ensure_branch(others)
+		rest = frappe.get_all(
+			"Employee",
+			{"company": company, "name": ("not in", list(named) or [""]), "branch": ("!=", branch)},
+			pluck="name",
+		) + frappe.get_all(
+			"Employee", {"company": company, "name": ("not in", list(named) or [""]), "branch": ("is", "not set")}, pluck="name"
+		)
+		rest = sorted(set(rest))
+		if rest:
+			# one statement for the whole company: hundreds of single saves would outlast the request
+			frappe.db.sql("update `tabEmployee` set branch=%s where name in %s", (branch, tuple(rest)))
+		result["others"] = len(rest)
+	return result
+
+
+def ensure_branch(name):
+	name = " ".join(cstr(name).split())
+	if name and not frappe.db.exists("Branch", name):
+		frappe.get_doc({"doctype": "Branch", "branch": name}).insert()
+	return name or None
+
+
+def ensure_grade(name):
+	name = " ".join(cstr(name).split()).title()  # "GRADE 7" -> "Grade 7"
+	if name and not frappe.db.exists("Employee Grade", name):
+		frappe.get_doc({"doctype": "Employee Grade", "__newname": name}).insert()
+	return name or None
+
+
+@frappe.whitelist(methods=["POST"])
 def set_reports_to(pairs):
 	"""pairs: [[employee_number, manager_employee_number]], once everyone is in."""
 	frappe.only_for("System Manager")
