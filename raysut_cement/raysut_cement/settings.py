@@ -63,5 +63,5 @@ def get_apps():
 
 
 def has_app_permission():
-	"""Show the Raysut Cement app icon to HR and system managers only."""
-	return bool({"System Manager", "HR Manager", "HR User"} & set(frappe.get_roles()))
+	"""Show the Raysut Cement app icon to HR, system managers and the attendance roles only."""
+	return bool({"System Manager", "HR Manager", "HR User", "Attendance Manager", "Attendance HR"} & set(frappe.get_roles()))

@@ -303,3 +303,19 @@ doc_events = {
 }
 
 scheduler_events["hourly"].append(f"{ATTENDANCE}.flexible.hourly_flexible_attendance")
+
+# Attendance Manager / Attendance HR: limited to their company and site (access.py)
+ACCESS = "raysut_cement.raysut_cement.access"
+permission_query_conditions = {
+	"Attendance": f"{ACCESS}.attendance_query",
+	"Employee Checkin": f"{ACCESS}.checkin_query",
+	"Missed Punch Request": f"{ACCESS}.missed_punch_query",
+	"Leave Application": f"{ACCESS}.leave_query",
+}
+has_permission = {
+	"Attendance": f"{ACCESS}.has_permission",
+	"Employee Checkin": f"{ACCESS}.has_permission",
+	"Missed Punch Request": f"{ACCESS}.has_permission",
+	"Leave Application": f"{ACCESS}.has_permission",
+}
+after_migrate = [f"{ACCESS}.setup"]

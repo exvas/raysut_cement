@@ -177,7 +177,9 @@ def mark_day(employee, day, shift, logs, reprocess=False):
 	if existing and existing.docstatus == 1:
 		if not reprocess or existing.status == "On Leave":
 			return "skipped"
-		frappe.get_doc("Attendance", existing.name).cancel()
+		previous = frappe.get_doc("Attendance", existing.name)
+		previous.flags.ignore_permissions = True  # a system step, whoever triggered it
+		previous.cancel()
 
 	attendance = (
 		frappe.get_doc("Attendance", existing.name)

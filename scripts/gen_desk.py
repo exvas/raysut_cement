@@ -33,6 +33,7 @@ SPEC = {
 				("doctype", "Employee Checkin", "Employee Checkin", "pointer"),
 				("doctype", "Attendance", "Attendance", "user-check"),
 				("doctype", "Shift Assignment", "Shift Assignment", "calendar-days"),
+				("doctype", "Missed Punch Request", "Missed Punch Request", "clock-alert"),
 				("section", "Reports", "notepad-text", [
 					("report", "Consolidated Attendance", "Consolidated Attendance"),
 					("report", "Daily Attendance", "Daily Attendance"),
