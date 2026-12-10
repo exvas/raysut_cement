@@ -117,9 +117,11 @@ def scheduled_attendance_sync():
 		if elapsed < flt(settings.sync_frequency or 15) * 60:
 			return
 
-	summary = []
+	summary, all_ok = [], True
+	started = now_datetime()
 	for config in settings.api_configurations:
 		result = _sync_config(config, settings)
+		all_ok = all_ok and result["success"]
 		summary.append(
 			f"{config.configuration_name}: {result['processed']} records"
 			if result["success"]
@@ -138,7 +140,19 @@ def scheduled_attendance_sync():
 		},
 		update_modified=False,
 	)
+	if all_ok:
+		mark_checkins_synced(started)
 	frappe.db.commit()
+
+
+def mark_checkins_synced(upto):
+	"""Tell auto attendance that punches up to this time are in. HRMS marks a shift's attendance
+	only for shifts that ended before the Shift Type's Last Sync of Checkin, which nothing else sets."""
+	frappe.db.sql(
+		"""update `tabShift Type` set last_sync_of_checkin = %s
+		where enable_auto_attendance = 1 and (last_sync_of_checkin is null or last_sync_of_checkin < %s)""",
+		(upto, upto),
+	)
 
 
 def check_and_refresh_token():
