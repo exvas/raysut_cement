@@ -266,7 +266,11 @@ scheduler_events = {
 		# Re-read the last 2 days and import punches that never arrived
 		"0 */4 * * *": [f"{CROSSCHEX}.crosschex_cloud.reconciliation.scheduled_reconciliation_job"],
 	},
-	"hourly": [f"{CROSSCHEX}.doctype.crosschex_settings.crosschex_settings.check_and_refresh_token"],
+	"hourly": [
+		f"{CROSSCHEX}.doctype.crosschex_settings.crosschex_settings.check_and_refresh_token",
+		# before HRMS's own hourly auto attendance, which marks only shifts that ended before this
+		f"{CROSSCHEX}.doctype.crosschex_settings.crosschex_settings.hourly_mark_checkins_synced",
+	],
 	"daily": [f"{CROSSCHEX}.doctype.crosschex_settings.crosschex_settings.purge_old_logs"],
 }
 

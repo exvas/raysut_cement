@@ -155,6 +155,14 @@ def mark_checkins_synced(upto):
 	)
 
 
+def hourly_mark_checkins_synced():
+	"""Punches arrive through the CrossChex webhook as they happen, not only through the scheduled
+	pull, so the hour's punches are taken as in a few minutes after the fact."""
+	if is_enabled("enable_crosschex"):
+		mark_checkins_synced(frappe.utils.add_to_date(now_datetime(), minutes=-5))
+		frappe.db.commit()
+
+
 def check_and_refresh_token():
 	"""Hourly: renew tokens that are missing or expire within the next 30 minutes."""
 	if not is_enabled("enable_crosschex"):
