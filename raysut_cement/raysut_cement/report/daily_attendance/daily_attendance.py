@@ -5,7 +5,7 @@
 
 import frappe
 from frappe import _
-from frappe.utils import cint, flt, getdate
+from frappe.utils import cint, flt, get_datetime, getdate
 
 from raysut_cement.raysut_cement.report.consolidated_attendance.consolidated_attendance import get_employees, hh_mm
 
@@ -48,9 +48,10 @@ def execute(filters=None):
 				# a worked day with one punch is not complete: show it as a missing punch, not present
 				"status": _("Missing Punch") if cint(a.custom_missing_punch) and a.status in ("Present", "Work From Home", "Half Day")
 				else a.status if not a.leave_type else f"{a.status} ({a.leave_type})",
-				"check_in": a.in_time,
-				"check_out": a.out_time,
-				"expected_checkout": a.expected_checkout_time,
+				# the date is in the first column: show the time, marked (+1) when it is the next day
+				"check_in": clock(a.in_time, a.attendance_date),
+				"check_out": clock(a.out_time, a.attendance_date),
+				"expected_checkout": clock(a.expected_checkout_time, a.attendance_date),
 				"worked": hh_mm(flt(a.working_hours) * 60),
 				"late": hh_mm(a.late_minutes) if a.late_entry else "00:00",
 				"under_time": hh_mm(a.under_time_minutes),
@@ -70,6 +71,15 @@ def execute(filters=None):
 	return get_columns(), rows
 
 
+def clock(value, attendance_date):
+	"""07:02, or 06:05 (+1) for a time on the day after the attendance date."""
+	if not value:
+		return ""
+	value = get_datetime(value)
+	days = (value.date() - getdate(attendance_date)).days
+	return value.strftime("%H:%M") + (f" (+{days})" if days > 0 else "")
+
+
 def get_columns():
 	def col(label, fieldname, fieldtype="Data", width=80, **kw):
 		return {"label": _(label), "fieldname": fieldname, "fieldtype": fieldtype, "width": width, **kw}
@@ -81,9 +91,9 @@ def get_columns():
 		col("Department", "department", width=140),
 		col("Shift", "shift", "Link", 130, options="Shift Type"),
 		col("Status", "status", width=130),
-		col("Check-in", "check_in", "Datetime", 150),
-		col("Check-out", "check_out", "Datetime", 150),
-		col("Expected Checkout", "expected_checkout", "Datetime", 150),
+		col("Check-in", "check_in", width=90),
+		col("Check-out", "check_out", width=90),
+		col("Expected Checkout", "expected_checkout", width=130),
 		col("Worked (HH:MM)", "worked"),
 		col("Late (HH:MM)", "late"),
 		col("Under Time (HH:MM)", "under_time", width=100),
