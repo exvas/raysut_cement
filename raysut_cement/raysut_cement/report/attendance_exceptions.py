@@ -60,6 +60,12 @@ def run(kind, filters):
 	records = frappe.get_all("Attendance", filters=conditions, fields=FIELDS, order_by="attendance_date, employee")
 	if kind == "overtime":
 		records = [r for r in records if flt(r.custom_ot1_hours) or flt(r.custom_ot2_hours)]
+	elif kind in WORKING_DAYS_ONLY:
+		# late, early and under time count on working days only: a weekly off or holiday of the
+		# employee's own list (company, work schedule or roster) is never short
+		off = off_days(employees, filters.from_date, filters.to_date)
+		records = [r for r in records if getdate(r.attendance_date) not in off.get(r.employee, ())]
+	punches = punches_by_day(records) if not summary else {}
 
 	shifts = {}
 	rows = []
@@ -70,6 +76,7 @@ def run(kind, filters):
 			shifts[shift_name] = frappe.db.get_value("Shift Type", shift_name, SHIFT_FIELDS, as_dict=True) if shift_name else None
 		shift = shifts[shift_name]
 		row = base_row(r, e, shift)
+		row["punches"] = punches.get(r.name, "")
 		if measure == "late":
 			row["minutes"] = late_minutes(r, shift)
 		elif measure == "early":
@@ -95,6 +102,40 @@ def run(kind, filters):
 	if rows and measure:
 		rows.append(total_row(kind, rows))
 	return columns(kind, summary), rows
+
+
+WORKING_DAYS_ONLY = ("late", "early", "under_time")
+
+
+def off_days(employees, from_date, to_date):
+	"""employee -> weekly offs and holidays in the period, from the holiday list(s) that apply to
+	each of them (per year, through Holiday List Assignments where HRMS has them)."""
+	from raysut_cement.raysut_cement.report.attendance_detail_report.attendance_detail_report import get_holidays
+
+	return {name: set(days) for name, days in get_holidays(list(employees.values()), getdate(from_date), getdate(to_date)).items()}
+
+
+def punches_by_day(records):
+	"""attendance -> "07:02, 11:30, 15:09": every punch of the attendance, else of its date."""
+	if not records:
+		return {}
+	employees = sorted({r.employee for r in records})
+	start = min(getdate(r.attendance_date) for r in records)
+	end = max(getdate(r.attendance_date) for r in records) + datetime.timedelta(days=1)
+	by_attendance, by_day = {}, {}
+	for c in frappe.get_all(
+		"Employee Checkin",
+		filters={"employee": ("in", employees), "time": ("between", [start, f"{end} 23:59:59"])},
+		fields=["employee", "time", "attendance"],
+		order_by="time",
+	):
+		if c.attendance:
+			by_attendance.setdefault(c.attendance, []).append(clock(c.time))
+		by_day.setdefault((c.employee, getdate(c.time)), []).append(clock(c.time))
+	return {
+		r.name: ", ".join(by_attendance.get(r.name) or by_day.get((r.employee, getdate(r.attendance_date)), []))
+		for r in records
+	}
 
 
 def base_row(r, e, shift):
@@ -248,7 +289,7 @@ def columns(kind, summary):
 	]
 	if kind != "absent":
 		cols += [col("Shift Time", "shift_time", width=110), col("In", "in_time", width=80), col("Out", "out_time", width=80),
-				 col("Worked (HH:MM)", "worked", width=110)]
+				 col("Punches", "punches", width=180), col("Worked (HH:MM)", "worked", width=110)]
 	if kind == "overtime":
 		cols += [col("OT1 (Hours)", "ot1", "Float", 95, precision=2), col("OT2 (Hours)", "ot2", "Float", 95, precision=2),
 				 col("Total OT (HH:MM)", "duration", width=125)]
