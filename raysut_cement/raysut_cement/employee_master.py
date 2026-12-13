@@ -22,8 +22,8 @@ SHIFTS = {
 		"custom_required_working_hours": 8,
 	},
 	"07:30 - 15:00 (Fixed)": {
-		"name": "Fixed 07:30-15:00",
-		"start_time": "07:30:00",
+		"name": "General 07:00-15:00",  # was "Fixed 07:30-15:00"; raysut_shifts.setup() renamed it
+		"start_time": "07:00:00",
 		"end_time": "15:00:00",
 		"begin_check_in_before_shift_start_time": 60,
 		# punches up to 21:00 still belong to the shift, so late work counts as overtime

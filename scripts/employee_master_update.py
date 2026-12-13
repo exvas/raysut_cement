@@ -16,7 +16,7 @@ import datetime
 from tams_import import batches, call
 
 # the master's shift / roster group -> Shift Type; a blank keeps the employee's current shift
-SHIFTS = {"General shift": "Fixed 07:30-15:00"}
+SHIFTS = {"General shift": "General 07:00-15:00"}
 
 
 def main():
