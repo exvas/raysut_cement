@@ -10,7 +10,12 @@
   "column_break_features",
   "enable_timetable_rules",
   "enable_checkin_summary",
-  "enable_flexible_overtime"
+  "enable_flexible_overtime",
+  "daily_email_section",
+  "attendance_email_sender",
+  "attendance_email_time",
+  "attendance_email_last_sent",
+  "attendance_email_recipients"
  ],
  "fields": [
   {
@@ -57,11 +62,45 @@
    "label": "Flexible Shift & Overtime",
    "default": "1",
    "description": "Day-start flexible shifts, OT1 / OT2 on Attendance, and attendance from punches on holidays."
+  },
+  {
+   "description": "Every morning each enabled row is sent yesterday's exceptions for its company (and branch): not punched, absent, missing punch, late, early and under time, in the email and as an Excel file. Present, on-time staff are left out.",
+   "fieldname": "daily_email_section",
+   "fieldtype": "Section Break",
+   "label": "Daily Attendance Email"
+  },
+  {
+   "default": "attendance@raysutcement.com.om",
+   "description": "Needs an outgoing Email Account for this address",
+   "fieldname": "attendance_email_sender",
+   "fieldtype": "Data",
+   "label": "Send From",
+   "options": "Email"
+  },
+  {
+   "fieldname": "attendance_email_time",
+   "fieldtype": "Select",
+   "label": "Send At",
+   "options": "06:00\n06:30\n07:00\n07:30\n08:00\n08:30\n09:00\n10:00",
+   "default": "08:00",
+   "description": "Next morning, after the night shift's punch-out"
+  },
+  {
+   "fieldname": "attendance_email_last_sent",
+   "fieldtype": "Date",
+   "label": "Last Sent For",
+   "read_only": 1
+  },
+  {
+   "fieldname": "attendance_email_recipients",
+   "fieldtype": "Table",
+   "label": "Locations",
+   "options": "Attendance Email Recipient"
   }
  ],
  "issingle": 1,
  "links": [],
- "modified": "2026-10-31 10:00:00.000000",
+ "modified": "2026-12-13 13:00:00.000000",
  "modified_by": "Administrator",
  "module": "Raysut Cement",
  "name": "Raysut Attendance Settings",

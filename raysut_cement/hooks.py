@@ -265,6 +265,8 @@ scheduler_events = {
 		"* * * * *": [f"{CROSSCHEX}.doctype.crosschex_settings.crosschex_settings.scheduled_attendance_sync"],
 		# Re-read the last 2 days and import punches that never arrived
 		"0 */4 * * *": [f"{CROSSCHEX}.crosschex_cloud.reconciliation.scheduled_reconciliation_job"],
+		# the morning attendance email per location, at the Send At time in Raysut Attendance Settings
+		"0,30 * * * *": ["raysut_cement.raysut_cement.daily_email.scheduled_daily_email"],
 	},
 	"hourly": [
 		f"{CROSSCHEX}.doctype.crosschex_settings.crosschex_settings.check_and_refresh_token",
