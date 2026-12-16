@@ -40,6 +40,9 @@ FLEXIBLE_IGNORED_FIELDS = (
 
 class CustomShiftType(ShiftType):
 	def validate(self):
+		# hidden on flexible shifts, these come in from the form as "" and HRMS adds them to numbers
+		for field in ("begin_check_in_before_shift_start_time", "allow_check_out_after_shift_end_time"):
+			self.set(field, cint(self.get(field)))
 		if is_enabled("enable_flexible_overtime"):
 			validate_shift_type(self)
 			flexi_checkin.validate_shift_type(self)
