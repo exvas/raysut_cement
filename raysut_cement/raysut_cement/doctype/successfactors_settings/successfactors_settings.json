@@ -1,0 +1,111 @@
+{
+ "actions": [],
+ "creation": "2026-12-16 12:00:00.000000",
+ "doctype": "DocType",
+ "engine": "InnoDB",
+ "field_order": [
+  "enabled",
+  "connection_section",
+  "api_server",
+  "company_id",
+  "column_break_conn",
+  "api_user",
+  "api_password",
+  "status_section",
+  "last_test_status",
+  "column_break_status",
+  "outgoing_ip",
+  "last_test_on"
+ ],
+ "fields": [
+  {
+   "description": "Pull approved leave from SuccessFactors (the pull is switched on once the connection test passes)",
+   "fieldname": "enabled",
+   "fieldtype": "Check",
+   "label": "Enabled"
+  },
+  {
+   "fieldname": "connection_section",
+   "fieldtype": "Section Break",
+   "label": "Connection"
+  },
+  {
+   "default": "https://api2preview.sapsf.eu",
+   "description": "For example https://api2preview.sapsf.eu (preview) or the production API server",
+   "fieldname": "api_server",
+   "fieldtype": "Data",
+   "label": "API Server",
+   "reqd": 1
+  },
+  {
+   "description": "For example raysutcemeT1",
+   "fieldname": "company_id",
+   "fieldtype": "Data",
+   "label": "Company ID"
+  },
+  {
+   "fieldname": "column_break_conn",
+   "fieldtype": "Column Break"
+  },
+  {
+   "description": "Without the @company part; it is added from the Company ID",
+   "fieldname": "api_user",
+   "fieldtype": "Data",
+   "label": "API User"
+  },
+  {
+   "fieldname": "api_password",
+   "fieldtype": "Password",
+   "label": "API Password"
+  },
+  {
+   "fieldname": "status_section",
+   "fieldtype": "Section Break",
+   "label": "Last Test"
+  },
+  {
+   "fieldname": "last_test_status",
+   "fieldtype": "Small Text",
+   "label": "Result",
+   "read_only": 1
+  },
+  {
+   "fieldname": "column_break_status",
+   "fieldtype": "Column Break"
+  },
+  {
+   "description": "The address SuccessFactors sees; it must be whitelisted there",
+   "fieldname": "outgoing_ip",
+   "fieldtype": "Data",
+   "label": "This Server's Outgoing IP",
+   "read_only": 1
+  },
+  {
+   "fieldname": "last_test_on",
+   "fieldtype": "Datetime",
+   "label": "Tested On",
+   "read_only": 1
+  }
+ ],
+ "issingle": 1,
+ "modified": "2026-12-16 12:00:00.000000",
+ "modified_by": "Administrator",
+ "module": "Raysut Cement",
+ "name": "SuccessFactors Settings",
+ "owner": "Administrator",
+ "permissions": [
+  {
+   "create": 1,
+   "email": 1,
+   "print": 1,
+   "read": 1,
+   "role": "System Manager",
+   "share": 1,
+   "write": 1
+  }
+ ],
+ "sort_field": "modified",
+ "sort_order": "DESC",
+ "states": [],
+ "track_changes": 1
+}
