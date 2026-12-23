@@ -324,4 +324,4 @@ has_permission = {
 	"Missed Punch Request": f"{ACCESS}.has_permission",
 	"Leave Application": f"{ACCESS}.has_permission",
 }
-after_migrate = [f"{ACCESS}.setup"]
+after_migrate = [f"{ACCESS}.setup", "raysut_cement.raysut_cement.scheduling.roster.setup"]

@@ -33,6 +33,7 @@ SPEC = {
 				("doctype", "Employee Checkin", "Employee Checkin", "pointer"),
 				("doctype", "Attendance", "Attendance", "user-check"),
 				("doctype", "Shift Assignment", "Shift Assignment", "calendar-days"),
+				("doctype", "Shift Roster", "Shift Roster", "calendar-range"),
 				("doctype", "Missed Punch Request", "Missed Punch Request", "clock-alert"),
 				("section", "Reports", "notepad-text", [
 					("report", "Consolidated Attendance", "Consolidated Attendance"),
@@ -55,6 +56,7 @@ SPEC = {
 			"module": "Raysut Cement",
 			"icon": "calendar-clock",
 			"items": [
+				("doctype", "Shift Roster", "Shift Roster", "calendar-days"),
 				("report", "Schedule Overview", "Shift Roster", "calendar-range"),
 				("doctype", "Schedule", "Shift Pattern Assignment", "calendar-check"),
 				("doctype", "Shift", "Shift Pattern", "layers"),

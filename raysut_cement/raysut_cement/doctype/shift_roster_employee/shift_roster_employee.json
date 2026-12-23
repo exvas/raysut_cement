@@ -1,0 +1,258 @@
+{
+ "actions": [],
+ "creation": "2026-12-23 12:00:00.000000",
+ "doctype": "DocType",
+ "editable_grid": 1,
+ "engine": "InnoDB",
+ "field_order": [
+  "employee",
+  "employee_name",
+  "d1",
+  "d2",
+  "d3",
+  "d4",
+  "d5",
+  "d6",
+  "d7",
+  "d8",
+  "d9",
+  "d10",
+  "d11",
+  "d12",
+  "d13",
+  "d14",
+  "d15",
+  "d16",
+  "d17",
+  "d18",
+  "d19",
+  "d20",
+  "d21",
+  "d22",
+  "d23",
+  "d24",
+  "d25",
+  "d26",
+  "d27",
+  "d28",
+  "d29",
+  "d30",
+  "d31"
+ ],
+ "fields": [
+  {
+   "columns": 2,
+   "fieldname": "employee",
+   "fieldtype": "Link",
+   "in_list_view": 1,
+   "label": "Employee",
+   "options": "Employee",
+   "reqd": 1
+  },
+  {
+   "columns": 3,
+   "fetch_from": "employee.employee_name",
+   "fieldname": "employee_name",
+   "fieldtype": "Data",
+   "in_list_view": 1,
+   "label": "Employee Name",
+   "read_only": 1
+  },
+  {
+   "fieldname": "d1",
+   "fieldtype": "Data",
+   "label": "1",
+   "length": 4
+  },
+  {
+   "fieldname": "d2",
+   "fieldtype": "Data",
+   "label": "2",
+   "length": 4
+  },
+  {
+   "fieldname": "d3",
+   "fieldtype": "Data",
+   "label": "3",
+   "length": 4
+  },
+  {
+   "fieldname": "d4",
+   "fieldtype": "Data",
+   "label": "4",
+   "length": 4
+  },
+  {
+   "fieldname": "d5",
+   "fieldtype": "Data",
+   "label": "5",
+   "length": 4
+  },
+  {
+   "fieldname": "d6",
+   "fieldtype": "Data",
+   "label": "6",
+   "length": 4
+  },
+  {
+   "fieldname": "d7",
+   "fieldtype": "Data",
+   "label": "7",
+   "length": 4
+  },
+  {
+   "fieldname": "d8",
+   "fieldtype": "Data",
+   "label": "8",
+   "length": 4
+  },
+  {
+   "fieldname": "d9",
+   "fieldtype": "Data",
+   "label": "9",
+   "length": 4
+  },
+  {
+   "fieldname": "d10",
+   "fieldtype": "Data",
+   "label": "10",
+   "length": 4
+  },
+  {
+   "fieldname": "d11",
+   "fieldtype": "Data",
+   "label": "11",
+   "length": 4
+  },
+  {
+   "fieldname": "d12",
+   "fieldtype": "Data",
+   "label": "12",
+   "length": 4
+  },
+  {
+   "fieldname": "d13",
+   "fieldtype": "Data",
+   "label": "13",
+   "length": 4
+  },
+  {
+   "fieldname": "d14",
+   "fieldtype": "Data",
+   "label": "14",
+   "length": 4
+  },
+  {
+   "fieldname": "d15",
+   "fieldtype": "Data",
+   "label": "15",
+   "length": 4
+  },
+  {
+   "fieldname": "d16",
+   "fieldtype": "Data",
+   "label": "16",
+   "length": 4
+  },
+  {
+   "fieldname": "d17",
+   "fieldtype": "Data",
+   "label": "17",
+   "length": 4
+  },
+  {
+   "fieldname": "d18",
+   "fieldtype": "Data",
+   "label": "18",
+   "length": 4
+  },
+  {
+   "fieldname": "d19",
+   "fieldtype": "Data",
+   "label": "19",
+   "length": 4
+  },
+  {
+   "fieldname": "d20",
+   "fieldtype": "Data",
+   "label": "20",
+   "length": 4
+  },
+  {
+   "fieldname": "d21",
+   "fieldtype": "Data",
+   "label": "21",
+   "length": 4
+  },
+  {
+   "fieldname": "d22",
+   "fieldtype": "Data",
+   "label": "22",
+   "length": 4
+  },
+  {
+   "fieldname": "d23",
+   "fieldtype": "Data",
+   "label": "23",
+   "length": 4
+  },
+  {
+   "fieldname": "d24",
+   "fieldtype": "Data",
+   "label": "24",
+   "length": 4
+  },
+  {
+   "fieldname": "d25",
+   "fieldtype": "Data",
+   "label": "25",
+   "length": 4
+  },
+  {
+   "fieldname": "d26",
+   "fieldtype": "Data",
+   "label": "26",
+   "length": 4
+  },
+  {
+   "fieldname": "d27",
+   "fieldtype": "Data",
+   "label": "27",
+   "length": 4
+  },
+  {
+   "fieldname": "d28",
+   "fieldtype": "Data",
+   "label": "28",
+   "length": 4
+  },
+  {
+   "fieldname": "d29",
+   "fieldtype": "Data",
+   "label": "29",
+   "length": 4
+  },
+  {
+   "fieldname": "d30",
+   "fieldtype": "Data",
+   "label": "30",
+   "length": 4
+  },
+  {
+   "fieldname": "d31",
+   "fieldtype": "Data",
+   "label": "31",
+   "length": 4
+  }
+ ],
+ "istable": 1,
+ "modified": "2026-12-23 12:00:00.000000",
+ "modified_by": "Administrator",
+ "module": "Raysut Cement",
+ "name": "Shift Roster Employee",
+ "owner": "Administrator",
+ "permissions": [],
+ "sort_field": "creation",
+ "sort_order": "ASC",
+ "states": []
+}

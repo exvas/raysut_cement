@@ -34,8 +34,9 @@ COMMON = {
 	"Designation": ("read",),
 	"CrossChex Log": ("read", "report"),
 	"Missed Punch Request": ("read", "write", "create", "report", "print"),
+	"Shift Roster": ("read", "report", "print"),
 }
-HR_ONLY = {"Missed Punch Request": ("submit", "cancel")}
+HR_ONLY = {"Missed Punch Request": ("submit", "cancel"), "Shift Roster": ("write", "create", "delete", "export")}
 # a reporting manager (HOD) is usually a plain Employee user: enough to open and act on a request
 HOD_RIGHTS = {"Missed Punch Request": ("read", "write")}
 
