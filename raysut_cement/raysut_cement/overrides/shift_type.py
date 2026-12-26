@@ -7,12 +7,14 @@ from datetime import date, datetime, timedelta
 
 import frappe
 from frappe import _
-from frappe.utils import cint, flt, get_time
+from frappe.utils import add_days, cint, flt, get_time, getdate
+from hrms.hr.doctype.employee_checkin.employee_checkin import mark_attendance_and_link_log
 from hrms.hr.doctype.shift_type.shift_type import ShiftType
 
 from raysut_cement.raysut_cement.attendance import flexi_checkin
-from raysut_cement.raysut_cement.attendance.flexible import process_flexible_attendance
-from raysut_cement.raysut_cement.attendance.overtime import validate_shift_type
+from raysut_cement.raysut_cement.attendance.flexible import LOOKBACK_DAYS, process_flexible_attendance
+from raysut_cement.raysut_cement.attendance.overtime import required_hours, validate_shift_type
+from raysut_cement.raysut_cement.attendance.windows import is_one_punch, link_night_punches
 from raysut_cement.raysut_cement.scheduling.timetable import (
 	DAY_OFFSET,
 	break_deduction_minutes,
@@ -125,12 +127,31 @@ class CustomShiftType(ShiftType):
 	def is_flexi_checkin(self):
 		return bool(self.get("enable_flexible_checkin")) and is_enabled("enable_flexible_overtime")
 
-	def process_auto_attendance(self, *args, **kwargs):
+	@frappe.whitelist()
+	def process_auto_attendance(self, is_manually_triggered: int | bool = False):
 		"""A flexible shift marks its days from punches first, so core's absent marking that follows
-		only sees days that really had no punches."""
+		only sees days that really had no punches.
+
+		The hourly job runs every shift in one loop: a shift that fails is logged here, so the shifts
+		after it are still processed. The Mark Attendance button reports its own errors.
+		"""
+		if cint(is_manually_triggered):
+			self.check_permission("write")
+			self.prepare_run()
+			return super().process_auto_attendance(is_manually_triggered)
+		try:
+			self.prepare_run()
+			return super().process_auto_attendance()
+		except Exception:
+			frappe.db.rollback()
+			frappe.log_error(f"Auto attendance failed for shift {self.name}"[:140])
+
+	def prepare_run(self):
 		if self.is_day_start_flexible():
 			process_flexible_attendance(shift_types=[self.name])
-		return super().process_auto_attendance(*args, **kwargs)
+		elif not self.has_incorrect_shift_config():
+			until = getdate(self.last_sync_of_checkin)
+			link_night_punches(add_days(until, -LOOKBACK_DAYS), until)
 
 	def should_mark_attendance(self, employee, attendance_date):
 		"""Punches on a weekly off or public holiday still make an Attendance (their hours are OT2)."""
@@ -145,6 +166,8 @@ class CustomShiftType(ShiftType):
 		HRMS v16 passes (absent, half day) thresholds, already halved on half holidays; v15 passes none.
 		"""
 		attendance_date = logs[0].shift_start.date()
+		if is_one_punch(logs):
+			logs = logs[:1]  # the same punch repeated is no check-out
 
 		if self.is_flexi_checkin():
 			result = flexi_checkin.evaluate(self, logs, lambda hours: self.status_for_hours(hours, *thresholds))
@@ -174,6 +197,7 @@ class CustomShiftType(ShiftType):
 			# minutes late against the shift start, for the attendance reports
 			result.late_minutes = max(0, int((result.in_time - logs[0].shift_start).total_seconds() // 60))
 
+		result.missing_punch = not (result.in_time and result.out_time)
 		self.__dict__.setdefault("_attendance_details", {})[(logs[0].employee, attendance_date)] = result
 		return (
 			result.status, result.working_hours, bool(result.get("late_entry")),
@@ -192,29 +216,78 @@ class CustomShiftType(ShiftType):
 		return "Present"
 
 	def _process(self, logs):
-		"""Core flow (v15 or v16) unchanged, then the Raysut fields on the Attendance it created."""
+		"""Core flow (v15 or v16) one employee-day at a time, then the Raysut fields on the Attendance
+		it created. A day that fails is logged and left for the next run; the others go on. Core's
+		absent marking comes last, without the employees whose day failed."""
 		if self.is_day_start_flexible():
 			return  # attendance/flexible.py marks these days from the Day Start windows
+		days = {}
+		for log in logs:
+			days.setdefault((log["employee"], log["shift_start"]), []).append(log)
+		self._failed_employees = set()
+		self._marking_punches = True
+		try:
+			for (employee, shift_start), day_logs in days.items():
+				self._attendance_details = {}
+				try:
+					super()._process(day_logs)
+					self.update_attendance_details()
+				except Exception:
+					frappe.db.rollback()
+					self._failed_employees.add(employee)
+					frappe.log_error(f"Auto attendance failed for {employee} on {shift_start}, {self.name}"[:140])
+		finally:
+			self._marking_punches = False
+		super()._process([])
+
+	def get_assigned_employees(self, *args, **kwargs):
+		"""Whom core marks absent: nobody while the punches are being marked."""
+		if self.get("_marking_punches"):
+			return []
+		failed = self.get("_failed_employees") or ()
+		return [e for e in super().get_assigned_employees(*args, **kwargs) if e not in failed]
+
+	def evaluate_day(self, logs):
+		"""get_attendance with the thresholds core would pass (v16 passes them, v15 does not)."""
+		thresholds = ()
+		if hasattr(ShiftType, "is_half_holiday"):
+			thresholds = (flt(self.working_hours_threshold_for_absent), flt(self.working_hours_threshold_for_half_day))
+			if self.is_half_holiday(logs[0].employee, logs[0].shift_start.date()):
+				thresholds = tuple(value / 2 for value in thresholds)
+		return self.get_attendance(logs, *thresholds)
+
+	def mark_day(self, logs):
+		"""Mark one employee-day again from its punches (rebuild.py), which are linked to this shift."""
 		self._attendance_details = {}
-		super()._process(logs)
+		status, hours, late_entry, early_exit, in_time, out_time = self.evaluate_day(logs)
+		attendance = mark_attendance_and_link_log(
+			logs, status, logs[0].shift_start.date(), hours, late_entry, early_exit, in_time, out_time, self.name
+		)
+		if not attendance:  # core caught the reason and left it as a comment on the punches
+			frappe.throw(_("Attendance could not be marked for {0} on {1}").format(logs[0].employee, logs[0].shift_start.date()))
 		self.update_attendance_details()
 
 	def update_attendance_details(self):
-		for (employee, attendance_date), details in self._attendance_details.items():
-			attendance, holiday_work = frappe.db.get_value(
+		details_by_day, self._attendance_details = self._attendance_details, {}
+		for (employee, attendance_date), details in details_by_day.items():
+			row = frappe.db.get_value(
 				"Attendance",
 				{"employee": employee, "attendance_date": attendance_date, "shift": self.name, "docstatus": 1},
 				["name", "custom_is_holiday_work"],
-			) or (None, 0)
-			if not attendance:
+			)
+			if not row:
 				continue
-			values = {"late_minutes": cint(details.get("late_minutes"))}
+			attendance, holiday_work = row
+			values = {
+				"late_minutes": cint(details.get("late_minutes")),
+				"required_work_hours": self.required_hours_for(attendance, details),
+				"custom_missing_punch": 1 if details.missing_punch else 0,
+			}
 			if is_enabled("enable_timetable_rules") or details.get("flexi"):
 				values.update(
 					{
 						"shift_mode": self.shift_mode or "Normal",
 						"shift_pattern": get_shift_pattern(employee, self.name, attendance_date),
-						"required_work_hours": details.required_hours,
 						"break_deducted_minutes": cint(details.break_minutes),
 						"flexible_remarks": details.remarks,
 					}
@@ -226,13 +299,21 @@ class CustomShiftType(ShiftType):
 						"expected_checkout_time": details.expected_checkout_time,
 						# work on a weekly off or holiday is all OT2, never short
 						"under_time_minutes": 0 if holiday_work else details.under_time_minutes,
-						"custom_missing_punch": 1 if details.missing_punch else 0,
 					}
 				)
 			frappe.db.set_value("Attendance", attendance, values, update_modified=False)
-		self._attendance_details = {}
 		if not frappe.flags.in_test:
 			frappe.db.commit()  # nosemgrep - core commits the attendance itself; keep the details with it
+
+	def required_hours_for(self, attendance, details):
+		"""Never empty (the column does not take it): the day's own rule, else the shift's hours."""
+		hours = details.required_hours if details.required_hours is not None else required_hours(self)
+		if not hours:
+			frappe.log_error(
+				f"No required work hours: {attendance}"[:140],
+				f"Attendance {attendance} was marked with 0 required hours: Shift Type {self.name} gives none.",
+			)
+		return flt(hours)
 
 
 def get_shift_pattern(employee, shift_type, attendance_date):

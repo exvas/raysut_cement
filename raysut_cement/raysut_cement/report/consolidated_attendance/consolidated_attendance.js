@@ -56,12 +56,12 @@ frappe.query_reports["Consolidated Attendance"] = {
 			}
 			const csv = [
 				["Employee ID", "From Date", "To Date", "PR", "AB", ...leave_fields.map((c) => c.label),
-					"Leave Total", "OT1 Hours", "OT2 Hours", "Under Time Hours"],
+					"Leave Total", "OT1 Hours", "OT2 Hours", "Under Time Hours", "Missing Punch Days"],
 			];
 			for (const r of rows) {
 				const leaves = leave_fields.map((c) => r[c.fieldname] || 0);
 				csv.push([r.employee, filters.from_date, filters.to_date, r.pr, r.ab, ...leaves,
-					leaves.reduce((a, b) => a + b, 0), r.ot1_hours, r.ot2_hours, r.under_time_hours]);
+					leaves.reduce((a, b) => a + b, 0), r.ot1_hours, r.ot2_hours, r.under_time_hours, r.mp]);
 			}
 			frappe.tools.downloadify(csv, null, `SAP Attendance ${filters.from_date} to ${filters.to_date}`);
 		});

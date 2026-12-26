@@ -4,9 +4,10 @@
 """Consolidated Monthly Attendance: per employee, every day of the period counted once.
 
 Each day is: not employed (before joining / after relieving), else the Attendance's status (PR, AB,
-a leave column; Half Day = 0.5 PR + 0.5 of its leave, else 0.5 AB), else the holiday list's
+a leave column; Half Day = 0.5 PR + 0.5 of its leave, else 0.5 AB; a worked day with a missing punch
+is MP, not PR, until it is corrected), else the holiday list's
 weekly off (WO) or public holiday (HL), else not marked (NM). So per row
-PR + AB + WO + HL + NM + leaves + Days Not Employed = days in the period; a row that does not add
+PR + MP + AB + WO + HL + NM + leaves + Days Not Employed = days in the period; a row that does not add
 up (two attendances on one day) is flagged. Late, under time, OT1, OT2 and worked hours are sums
 of what attendance processing stored on each Attendance.
 """
@@ -27,7 +28,7 @@ DURATIONS = (  # fieldname, label, source total
 	("ot2", "OT2 (HH:MM)", "ot2_minutes"),
 	("worked", "Total Worked Hr (HH:MM)", "worked_minutes"),
 )
-DAY_COUNTS = ("pr", "ab", "wo", "hl", "nm")
+DAY_COUNTS = ("pr", "mp", "ab", "wo", "hl", "nm")
 UNSPECIFIED_LEAVE = "LV"
 
 
@@ -125,6 +126,7 @@ def get_attendance(filters, employee_names):
 			attendance.employee, attendance.attendance_date, attendance.status, attendance.leave_type,
 			attendance.late_entry, attendance.late_minutes, attendance.under_time_minutes,
 			attendance.custom_ot1_hours, attendance.custom_ot2_hours, attendance.working_hours,
+			attendance.custom_missing_punch,
 		)
 		.where(
 			(attendance.docstatus == 1)
@@ -197,7 +199,9 @@ def add_leave(row, code, days):
 
 def count_attendance(row, a, leave_codes):
 	code = leave_codes.get(a.leave_type) or UNSPECIFIED_LEAVE
-	if a.status in WORKED:
+	if cint(a.custom_missing_punch) and (a.status in WORKED or (a.status == "Half Day" and not a.leave_type)):
+		row.mp += 1
+	elif a.status in WORKED:
 		row.pr += 1
 	elif a.status == "Half Day":
 		row.pr += 0.5
@@ -283,6 +287,7 @@ def get_columns(leave_codes):
 		col(_("Department"), "department", "Data", 150),
 		col(_("Designation"), "designation", "Data", 140),
 		col("PR", "pr", precision=1, width=60),
+		col("MP", "mp", precision=1, width=60),
 		col("AB", "ab", precision=1, width=60),
 		col("WO", "wo", precision=1, width=60),
 		col("HL", "hl", precision=1, width=60),

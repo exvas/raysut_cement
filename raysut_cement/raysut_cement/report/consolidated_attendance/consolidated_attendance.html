@@ -6,7 +6,7 @@
 	["company", "branch", "department", "shift_type", "employee", "employment_type", "status", "group_by"].forEach(function(key) {
 		if (filters[key]) { applied.push(frappe.unscrub(key) + ": " + filters[key]); }
 	});
-	var legend = [["PR", "Present (Half Day counts 0.5)"], ["AB", "Absent"], ["WO", "Weekly Off"], ["HL", "Public Holiday"],
+	var legend = [["PR", "Present (Half Day counts 0.5)"], ["MP", "Missing Punch: not counted as present until corrected"], ["AB", "Absent"], ["WO", "Weekly Off"], ["HL", "Public Holiday"],
 		["NM", "Not Marked: no attendance, leave or holiday"], ["LV", "Leave without a leave type"]];
 	leave_columns.forEach(function(c) { legend.push([c.label, "Leave"]); });
 %}

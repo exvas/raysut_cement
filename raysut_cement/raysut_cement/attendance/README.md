@@ -26,14 +26,34 @@ older Timetable Mode "Flexible", not both.
 - Two or more punches: IN = first, OUT = last, worked hours = OUT − IN. Status is Present, or
   Absent / Half Day if the Shift Type's thresholds for those are set and not reached.
 - One punch: Present with **Missing Punch** ticked, worked hours 0, no overtime. HR reviews these.
+  The same punch repeated within **Repeated Punch (Minutes)** (Raysut Attendance Settings, 5) is one
+  punch. Fixed shifts set the flag the same way; a shift with an absent threshold keeps the Absent
+  status it gives.
 - No punches: nothing is created here; core auto attendance marks the day Absent, and never on a
   holiday.
 - The punches are linked to the Attendance (Employee Checkin → Attendance).
-- Submitted Attendance is left alone, unless "Re-process" is ticked: then it is cancelled and
-  re-created (On Leave is always kept).
+- Submitted Attendance is left alone, unless "Re-process" is ticked (below).
 
 It runs every hour for the last 3 days, inside core auto attendance before its absent marking, and
-from **Attendance list → Process Flexible Attendance** (date range, optional employee, Re-process).
+from **Attendance list → Process Attendance** (date range, optional employee, Re-process).
+
+## Which day a punch belongs to (windows.py)
+
+The day whose window it is in: a flexible shift's day from its Day Start, else the shift's times
+widened by its check-in / check-out allowances. Where a night shift's morning meets the next day's
+window, the night keeps the punches up to its end and, if nothing closed it, the first one after.
+That needs the night shift to be **assigned** (roster, Shift Assignment or default shift) and an
+evening punch. An evening punch on a day shift is never paired with the next morning's.
+
+**Re-process** covers every shift type. After a change to a shift's window, a roster or an
+assignment, it gives the punches to their days again and marks the days that differ. Days that are
+still right, leaves, attendance entered by hand and days not over yet stay as they are.
+
+The report **Punches to Review** lists what no attendance counts: punches without a shift or outside
+the window, possible night shifts, and punches missing from a day already marked.
+
+A shift or an employee-day that fails in the hourly run is written to the Error Log and the rest go
+on; the day is tried again in the next run and is not marked absent meanwhile.
 
 ## OT1 and OT2 (every Attendance, flexible or fixed)
 
@@ -104,12 +124,13 @@ is counted once per employee:
 | Column | Meaning |
 |---|---|
 | PR | Present (and Work From Home). Half Day = 0.5 PR + 0.5 of its leave type, else 0.5 AB. |
+| MP | Missing Punch: a worked day without a check-in or check-out, not in PR until corrected. |
 | AB | Absent |
 | WO / HL | Weekly off / public holiday from the holiday list, with no attendance that day |
 | NM | Not Marked: no attendance, leave or holiday (highlighted) |
 | AL, SL, … | Leave days by type, using Leave Type → Report Abbreviation (blank: initials). Only types with a value are shown unless "Show zero leave columns" is ticked. LV = leave without a type. |
 | Late Count, Late, Under Time, OT1, OT2, Total Worked Hr | Sums of the stored values, as HH:MM |
-| Total Days / Days Not Employed | PR + AB + WO + HL + NM + leaves, and the days before joining or after relieving |
+| Total Days / Days Not Employed | PR + MP + AB + WO + HL + NM + leaves, and the days before joining or after relieving |
 
 A row whose Total Days + Days Not Employed differs from the days in the period (for example two
 attendances on one day) is shown in red. Filters: dates (this month), company, branch, department

@@ -44,6 +44,7 @@ SPEC = {
 					("report", "Early Checkout Report", "Early Checkout Report"),
 					("report", "Under Time", "Under Time"),
 					("report", "Overtime Report", "Overtime Report"),
+					("report", "Punches to Review", "Punches to Review"),
 					("report", "Schedule Overview", "Shift Roster"),
 					("report", "Flexible Shift Work Hours", "Flexible Shift Work Hours"),
 					("report", "Monthly Attendance Sheet", "Monthly Attendance Sheet"),

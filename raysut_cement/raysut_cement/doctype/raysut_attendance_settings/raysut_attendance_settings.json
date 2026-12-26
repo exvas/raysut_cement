@@ -11,6 +11,8 @@
   "enable_timetable_rules",
   "enable_checkin_summary",
   "enable_flexible_overtime",
+  "punches_section",
+  "repeated_punch_minutes",
   "daily_email_section",
   "attendance_email_sender",
   "attendance_email_time",
@@ -64,6 +66,19 @@
    "description": "Day-start flexible shifts, OT1 / OT2 on Attendance, and attendance from punches on holidays."
   },
   {
+   "fieldname": "punches_section",
+   "fieldtype": "Section Break",
+   "label": "Punches"
+  },
+  {
+   "fieldname": "repeated_punch_minutes",
+   "fieldtype": "Int",
+   "label": "Repeated Punch (Minutes)",
+   "default": "5",
+   "non_negative": 1,
+   "description": "Punches this many minutes apart or less are one punch, so a repeated check-in is a Missing Punch and not a check-out."
+  },
+  {
    "description": "Every morning each enabled row is sent yesterday's exceptions for its company (and branch): not punched, absent, missing punch, late, early and under time, in the email and as an Excel file. Present, on-time staff are left out.",
    "fieldname": "daily_email_section",
    "fieldtype": "Section Break",
@@ -100,7 +115,7 @@
  ],
  "issingle": 1,
  "links": [],
- "modified": "2026-12-13 13:00:00.000000",
+ "modified": "2026-12-26 13:00:00.000000",
  "modified_by": "Administrator",
  "module": "Raysut Cement",
  "name": "Raysut Attendance Settings",

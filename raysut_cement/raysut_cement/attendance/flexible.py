@@ -13,8 +13,17 @@ from datetime import datetime, timedelta
 
 import frappe
 from frappe import _
-from frappe.utils import add_days, flt, get_time, getdate, now_datetime, nowdate
+from frappe.utils import add_days, cint, flt, get_time, getdate, now_datetime, nowdate
+from hrms.hr.doctype.attendance.attendance import DuplicateAttendanceError
 
+from raysut_cement.raysut_cement.attendance.overtime import get_shift, required_hours
+from raysut_cement.raysut_cement.attendance.windows import (
+	assign_punches,
+	get_punches,
+	get_shifts,
+	is_one_punch,
+	shifts_by_day,
+)
 from raysut_cement.raysut_cement.settings import is_enabled
 
 LOOKBACK_DAYS = 3
@@ -52,58 +61,18 @@ def attendance_date_for(shift, punch_time):
 	return day if punch_time.time() >= get_time(shift.custom_day_start_time) else day - timedelta(days=1)
 
 
-def shifts_by_day(shifts, from_date, to_date, employee=None):
-	"""{(employee, date): shift name} for days whose shift (Shift Assignment, else default) is flexible."""
-	employee_filters = {"status": "Active"}
-	if employee:
-		employee_filters["name"] = employee
-	employees = {
-		e.name: e
-		for e in frappe.get_all(
-			"Employee", employee_filters, ["name", "default_shift", "date_of_joining", "relieving_date"]
-		)
-	}
-	assignments = defaultdict(list)
-	for a in frappe.get_all(
-		"Shift Assignment",
-		filters={
-			"docstatus": 1,
-			"status": "Active",
-			"employee": ("in", list(employees)),
-			"start_date": ("<=", to_date),
-		},
-		or_filters=[["end_date", "is", "not set"], ["end_date", ">=", from_date]],
-		fields=["employee", "shift_type", "start_date", "end_date"],
-		order_by="start_date desc",
-	):
-		assignments[a.employee].append(a)
-
-	result = {}
-	day = getdate(from_date)
-	while day <= getdate(to_date):
-		for e in employees.values():
-			if (e.date_of_joining and day < getdate(e.date_of_joining)) or (
-				e.relieving_date and day > getdate(e.relieving_date)
-			):
-				continue
-			assigned = next(
-				(a for a in assignments[e.name] if a.start_date <= day and (not a.end_date or a.end_date >= day)), None
-			)
-			shift = assigned.shift_type if assigned else e.default_shift
-			if shift in shifts:
-				result[(e.name, day)] = shift
-		day += timedelta(days=1)
-	return result
-
-
 @frappe.whitelist(methods=["POST"])
 def run_flexible_attendance(from_date, to_date, employee=None, reprocess=0):
-	"""The "Process Flexible Attendance" button: one employee runs now, everyone in the background."""
+	"""The "Process Attendance" button: one employee runs now, everyone in the background. Re-process
+	covers every shift type (rebuild.py); without it, only unmarked flexible days are marked."""
+	from raysut_cement.raysut_cement.attendance.rebuild import reprocess_attendance
+
 	frappe.only_for(("System Manager", "HR Manager"))
-	kwargs = {"from_date": from_date, "to_date": to_date, "employee": employee, "reprocess": reprocess}
+	method = reprocess_attendance if cint(reprocess) else process_flexible_attendance
+	kwargs = {"from_date": from_date, "to_date": to_date, "employee": employee}
 	if employee:
-		return process_flexible_attendance(**kwargs)
-	frappe.enqueue(process_flexible_attendance, queue="long", timeout=3600, **kwargs)
+		return method(**kwargs)
+	frappe.enqueue(method, queue="long", timeout=3600, **kwargs)
 	return {"queued": True}
 
 
@@ -122,7 +91,7 @@ def process_flexible_attendance(from_date=None, to_date=None, employee=None, rep
 	if not days:
 		return {"created": 0, "updated": 0, "skipped": 0, "errors": 0}
 
-	punches = punches_by_day(days, shifts, from_date, to_date)
+	punches = punches_by_day(days, from_date, to_date)
 	now = now_datetime()
 	counts = defaultdict(int)
 	for (emp, day), shift_name in sorted(days.items(), key=lambda item: (item[0][1], item[0][0])):
@@ -135,9 +104,14 @@ def process_flexible_attendance(from_date=None, to_date=None, employee=None, rep
 		if not logs:
 			continue  # no punches: left to absent marking, which skips holidays
 		try:
-			counts[mark_day(emp, day, shift, logs, frappe.utils.cint(reprocess))] += 1
+			counts[mark_day(emp, day, shift, logs, cint(reprocess))] += 1
 			if not frappe.flags.in_test:
 				frappe.db.commit()  # nosemgrep - one employee-day at a time, like core auto attendance
+		except DuplicateAttendanceError:
+			# the hourly job and core auto attendance run together: the other one marked it first
+			frappe.db.rollback()
+			frappe.clear_last_message()
+			counts["skipped"] += 1
 		except Exception:
 			frappe.db.rollback()
 			frappe.log_error(f"Flexible attendance failed for {emp} on {day}")
@@ -145,26 +119,13 @@ def process_flexible_attendance(from_date=None, to_date=None, employee=None, rep
 	return {key: counts[key] for key in ("created", "updated", "skipped", "errors")}
 
 
-def punches_by_day(days, shifts, from_date, to_date):
-	employees = sorted({emp for emp, _day in days})
-	logs = frappe.get_all(
-		"Employee Checkin",
-		filters={
-			"employee": ("in", employees),
-			"time": ("between", [from_date, add_days(to_date, 2)]),
-			"skip_auto_attendance": 0,
-		},
-		fields=["name", "employee", "time", "attendance"],
-		order_by="employee, time",
-	)
-	grouped = defaultdict(list)
-	for log in logs:
-		for day in (log.time.date(), log.time.date() - timedelta(days=1)):
-			shift_name = days.get((log.employee, day))
-			if shift_name and attendance_date_for(shifts[shift_name], log.time) == day:
-				grouped[(log.employee, day)].append(log)
-				break
-	return grouped
+def punches_by_day(days, from_date, to_date):
+	"""The flexible days' punches. The employees' other shifts count too: a night's check-out the next
+	morning is the night's, not this day's check-in."""
+	employees = {emp for emp, _day in days}
+	shifts = get_shifts()
+	schedule = shifts_by_day(shifts, add_days(from_date, -1), add_days(to_date, 1), employees)
+	return assign_punches(schedule, shifts, get_punches(employees, add_days(from_date, -1), to_date))
 
 
 def mark_day(employee, day, shift, logs, reprocess=False):
@@ -189,7 +150,7 @@ def mark_day(employee, day, shift, logs, reprocess=False):
 	if existing and existing.docstatus == 1:
 		attendance.amended_from = existing.name
 
-	missing_punch = len(logs) < 2
+	missing_punch = is_one_punch(logs)
 	hours = 0.0 if missing_punch else round((logs[-1].time - logs[0].time).total_seconds() / 3600, 2)
 	attendance.update(
 		{
@@ -202,6 +163,7 @@ def mark_day(employee, day, shift, logs, reprocess=False):
 			"out_time": None if missing_punch else logs[-1].time,
 			"working_hours": hours,
 			"custom_missing_punch": 1 if missing_punch else 0,
+			"required_work_hours": required_hours(get_shift(shift.name)),
 		}
 	)
 	attendance.flags.ignore_permissions = True
