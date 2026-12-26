@@ -170,11 +170,13 @@ leave_query = query_conditions("Leave Application")
 
 
 def has_permission(doc, ptype=None, user=None, **kwargs):
-	"""A record of an employee outside the user's company / site is off limits (also for create)."""
+	"""A record of an employee outside the user's company / site is off limits (also for create).
+
+	True leaves the decision to the standard rules. Never None: Frappe 16 takes it as a denial."""
 	user = user or frappe.session.user
 	roles = set(frappe.get_roles(user))
 	if user == "Administrator" or UNRESTRICTED & roles:
-		return None  # standard rules decide
+		return True  # standard rules decide
 	if doc.doctype == "Missed Punch Request":
 		if doc.get("hod_user") == user:
 			return True
@@ -182,7 +184,7 @@ def has_permission(doc, ptype=None, user=None, **kwargs):
 			return False
 	subquery = employee_condition(user)
 	if not subquery or not doc.get("employee"):
-		return None
+		return True
 	return bool(frappe.db.sql(f"select 1 from ({subquery}) e where e.name = %s", doc.employee))
 
 
