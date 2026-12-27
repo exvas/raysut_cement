@@ -158,11 +158,18 @@ def overtime_values(attendance, holiday, shift_name=None):
 	}
 
 
+def is_holiday_work(attendance):
+	"""Work on a day that is off in the employee's holiday list as it is now."""
+	return attendance.status in WORKED_STATUSES and bool(
+		is_holiday(attendance.employee, attendance.attendance_date, raise_exception=False)
+	)
+
+
 def set_overtime(doc, method=None):
 	"""Attendance before_save / before_submit."""
 	if not is_enabled("enable_flexible_overtime"):
 		return
-	holiday = doc.status in WORKED_STATUSES and is_holiday(doc.employee, doc.attendance_date, raise_exception=False)
+	holiday = is_holiday_work(doc)
 	default_shift = None if doc.shift else frappe.db.get_value("Employee", doc.employee, "default_shift")
 	doc.update(overtime_values(doc, holiday, default_shift))
 

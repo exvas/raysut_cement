@@ -163,6 +163,43 @@ class TestLiveFixes(SchedulingTestCase):
 		self.punch(employee, at(FRI, "17:00:00"))
 		self.assertEqual(reprocess_attendance(FRI, FRI, employee=employee)["skipped"], 1)
 
+	def test_reprocess_follows_a_changed_holiday_list(self):
+		"""964, 25 Dec 2026: OT2 from the company's Friday off, then given a list without it."""
+		def off_days(*days):
+			return frappe.get_doc({
+				"doctype": "Holiday List", "holiday_list_name": f"RC {frappe.generate_hash(length=6)}",
+				"from_date": "2026-01-01", "to_date": "2026-12-31",
+				"holidays": [{"holiday_date": d, "description": "Off", "weekly_off": 1} for d in days],
+			}).insert().name
+
+		friday_off, no_off = off_days(FRI), off_days(SUN)
+		fields = ["name", "custom_is_holiday_work", "custom_ot1_hours", "custom_ot2_hours"]
+		for shift, times, hours, ot1 in (
+			(self.night(), (at(FRI, "18:54:53"), at(SAT, "07:03:53")), 12.15, 4.15),
+			(self.general(), (at(FRI, "07:00:00"), at(FRI, "17:00:00")), 10, 2),
+			(self.flex, (at(FRI, "07:00:00"), at(FRI, "17:00:00")), 10, 2),
+		):
+			with self.subTest(shift=shift.name):
+				employee = self.staff(shift, *times)
+				frappe.db.set_value("Employee", employee, "holiday_list", friday_off)
+
+				def run():
+					frappe.clear_cache(doctype="Employee")
+					counts = reprocess_attendance(FRI, FRI, employee=employee)
+					rows = frappe.get_all("Attendance", {"employee": employee, "docstatus": 1}, fields)
+					self.assertEqual(len(rows), 1)
+					return counts, rows[0]
+
+				_counts, row = run()
+				self.assertEqual((row.custom_is_holiday_work, row.custom_ot1_hours, row.custom_ot2_hours), (1, 0, hours))
+				for holiday_list, expected in ((no_off, (0, ot1, 0)), (friday_off, (1, 0, hours))):
+					frappe.db.set_value("Employee", employee, "holiday_list", holiday_list)
+					counts, row = run()
+					self.assertEqual(counts["updated"], 1)
+					self.assertEqual((row.custom_is_holiday_work, row.custom_ot1_hours, row.custom_ot2_hours), expected)
+					counts, again = run()  # and then it is settled
+					self.assertEqual((counts["unchanged"], again.name), (1, row.name))
+
 	def test_a_punch_without_any_shift_is_listed(self):
 		employee = self.employee()
 		self.punch(employee, at(FRI, "07:00:00"))

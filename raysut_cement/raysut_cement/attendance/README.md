@@ -45,9 +45,9 @@ window, the night keeps the punches up to its end and, if nothing closed it, the
 That needs the night shift to be **assigned** (roster, Shift Assignment or default shift) and an
 evening punch. An evening punch on a day shift is never paired with the next morning's.
 
-**Re-process** covers every shift type. After a change to a shift's window, a roster or an
-assignment, it gives the punches to their days again and marks the days that differ. Days that are
-still right, leaves, attendance entered by hand and days not over yet stay as they are.
+**Re-process** covers every shift type. After a change to a shift's window, a roster, an
+assignment or an employee's holiday list, it gives the punches to their days again and marks the days
+that differ (a day that is no longer off moves from OT2 to OT1, and the other way). Days that are still right, leaves, attendance entered by hand and days not over yet stay as they are.
 
 The report **Punches to Review** lists what no attendance counts: punches without a shift or outside
 the window, possible night shifts, and punches missing from a day already marked.

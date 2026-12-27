@@ -2,7 +2,7 @@
 # For license information, please see license.txt
 
 """Mark days again from their punches: one day after a punch was added or taken away (a missed punch
-request), or a range after a shift, its window or a roster changed. The day's submitted attendance is
+request), or a range after a shift, its window, a roster or a holiday list changed. The day's submitted attendance is
 cancelled and made again, unless it is a leave."""
 
 from collections import defaultdict
@@ -12,7 +12,7 @@ from frappe import _
 from frappe.utils import add_days, cint, flt, getdate, now_datetime
 
 from raysut_cement.raysut_cement.attendance import flexible
-from raysut_cement.raysut_cement.attendance.overtime import get_shift, required_hours
+from raysut_cement.raysut_cement.attendance.overtime import get_shift, is_holiday_work, required_hours
 from raysut_cement.raysut_cement.attendance.windows import (
 	assign_punches,
 	get_punches,
@@ -23,10 +23,12 @@ from raysut_cement.raysut_cement.attendance.windows import (
 	shift_window,
 	shifts_by_day,
 )
+from raysut_cement.raysut_cement.settings import is_enabled
 
 ATTENDANCE_FIELDS = [
 	"name", "employee", "attendance_date", "docstatus", "status", "shift", "leave_type", "attendance_request",
 	"in_time", "working_hours", "custom_missing_punch", "required_work_hours",
+	"custom_is_holiday_work",
 ]
 
 
@@ -167,7 +169,7 @@ def reprocess_day(employee, day, shift, logs, existing, linked, now):
 
 
 def matches(attendance, shift, logs, linked, day):
-	"""Whether the attendance is what these punches give today."""
+	"""Whether the attendance is what these punches and the employee's holiday list give today."""
 	if attendance.shift != shift.name or linked.get(attendance.name) != {log.name for log in logs}:
 		return False
 	missing = is_one_punch(logs)
@@ -179,4 +181,7 @@ def matches(attendance, shift, logs, linked, day):
 	else:
 		linked_logs = [frappe._dict(log, shift_start=(w := shift_window(shift, day)).start, shift_end=w.end) for log in logs]
 		status, hours, *_rest = frappe.get_doc("Shift Type", shift.name).evaluate_day(linked_logs)
-	return attendance.status == status and abs(flt(attendance.working_hours) - flt(hours)) < 0.01
+	if attendance.status != status or abs(flt(attendance.working_hours) - flt(hours)) >= 0.01:
+		return False
+	# off or not decides between OT1 and OT2
+	return not is_enabled("enable_flexible_overtime") or cint(attendance.custom_is_holiday_work) == int(is_holiday_work(attendance))
