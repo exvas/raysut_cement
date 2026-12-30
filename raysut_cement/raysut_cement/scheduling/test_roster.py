@@ -1,17 +1,18 @@
 # Copyright (c) 2026, sammish and contributors
 # For license information, please see license.txt
 
-"""A saved Shift Roster wins over the shift assignments already there: those are disabled, and their
-days outside the roster are kept."""
+"""A saved Shift Roster cuts off the shift the employee had: only what is assigned applies from then on."""
 
-from datetime import date, datetime
+from datetime import date, datetime, time
 
 import frappe
 from frappe.utils import add_days, get_first_day, getdate, today
+from hrms.hr.doctype.shift_assignment.shift_assignment import get_employee_shift
 
 from raysut_cement.raysut_cement.attendance.rebuild import reprocess_attendance
 from raysut_cement.raysut_cement.attendance.windows import get_shifts, shifts_by_day
 from raysut_cement.raysut_cement.scheduling import generator, roster
+from raysut_cement.raysut_cement.scheduling.hrms_roster import get_events
 from raysut_cement.raysut_cement.scheduling.test_scheduling import SchedulingTestCase
 
 NEXT = getdate(get_first_day(today(), d_months=2))  # a month wholly ahead
@@ -69,16 +70,14 @@ class TestRosterOverride(SchedulingTestCase):
 		self.assertEqual(frappe.db.get_value("Shift Assignment", old.name, ["docstatus", "status"]), (1, "Inactive"))
 		self.assertIn("1 earlier", doc.last_applied)
 
-	def test_days_outside_the_roster_keep_the_old_shift(self):
+	def test_the_old_shift_is_cut_off_where_the_roster_starts(self):
 		employee = self.employee()
 		self.open_ended(employee, add_days(NEXT, -3))
 		self.roster(NEXT, {employee: {5: "RCD", 6: "RCD", 7: "OFF", 10: "RCN"}})
 		self.assertEqual(self.active(employee), [
 			(self.old, add_days(NEXT, -3), self.d(4)),
 			(self.day_shift, self.d(5), self.d(6)),
-			(self.old, self.d(8), self.d(9)),
 			(self.night, self.d(10), self.d(10)),
-			(self.old, self.d(11), None),
 		])
 
 	def test_saving_again_changes_nothing_more(self):
@@ -89,14 +88,68 @@ class TestRosterOverride(SchedulingTestCase):
 		doc.save()
 		self.assertEqual((self.active(employee), frappe.db.count("Shift Assignment", {"employee": employee})), (before, count))
 
-	def test_a_cleared_cell_or_row_gets_the_old_shift_back(self):
+	def test_a_default_shift_is_cut_off_too(self):
+		employee = self.employee(default_shift=self.old)
+		doc = self.roster(NEXT, {employee: {5: "RCD", 6: "OFF", 7: "RCD"}})
+		self.assertFalse(frappe.db.get_value("Employee", employee, "default_shift"))
+		self.assertEqual(self.active(employee), [
+			(self.old, date(2025, 1, 1), self.d(4)), (self.day_shift, self.d(5), self.d(5)), (self.day_shift, self.d(7), self.d(7)),
+		])
+		# HRMS's own lookup, as a punch arrives
+		for n, shift in ((4, self.old), (6, None), (7, self.day_shift), (8, None)):
+			found = get_employee_shift(employee, datetime.combine(self.d(n), time(9)), True)
+			self.assertEqual(found.shift_type.name if found else None, shift, n)
+		doc.delete()
+		self.assertEqual({self.on(employee, self.d(n)) for n in (1, 5, 6, 7, 20)}, {self.old})
+		self.assertEqual(self.active(employee)[-1][2], None)
+
+	def test_work_on_an_off_day_is_ot2_by_the_rostered_shift(self):
+		employee = self.employee(default_shift=self.old)
+		self.roster(PAST, {employee: {7: "RCD", 8: "OFF", 9: "RCD"}})
+		for clock in ("07:00", "15:00"):
+			self.punch(employee, datetime.fromisoformat(f"2026-09-08 {clock}:00"))
+		self.process(self.day_shift, datetime(2026, 9, 10))
+		att = frappe.db.get_value("Attendance", {"employee": employee, "attendance_date": "2026-09-08", "docstatus": 1},
+								  ["shift", "status", "custom_ot2_hours", "custom_is_holiday_work"], as_dict=True)
+		self.assertEqual((att.shift, att.status, att.custom_ot2_hours, att.custom_is_holiday_work), (self.day_shift, "Present", 8, 1))
+
+	def test_an_off_day_without_punches_is_not_absent(self):
+		employee = self.employee(default_shift=self.old)
+		self.roster(PAST, {employee: {7: "RCD", 8: "OFF", 9: "RCD"}})
+		for shift in (self.day_shift, self.old):
+			self.process(shift, datetime(2026, 9, 12))
+		self.assertIsNone(self.attendance(employee, date(2026, 9, 8)))
+		self.assertIsNone(self.attendance(employee, date(2026, 9, 10)))
+
+	def test_hrms_roster_page_leaves_weekly_offs_open(self):
+		off, worked, holiday = self.d(5), self.d(6), self.d(7)
+		name = f"RC Offs {frappe.generate_hash(length=4)}"
+		frappe.get_doc({"doctype": "Holiday List", "holiday_list_name": name, "from_date": f"{NEXT.year}-01-01",
+						"to_date": f"{NEXT.year}-12-31", "holidays": [
+			{"holiday_date": off, "description": "Friday", "weekly_off": 1},
+			{"holiday_date": worked, "description": "Saturday", "weekly_off": 1},
+			{"holiday_date": holiday, "description": "National Day", "weekly_off": 0}]}).insert()
+		employee = self.employee(holiday_list=name)
+		self.assign_shift(employee, self.night, worked)
+
+		def shown():
+			events = get_events(str(NEXT), str(self.d(28)), {"company": self.company}, {})[employee]
+			return [getdate(e["holiday_date"]) for e in events if e.get("holiday")], [e["shift_type"] for e in events if e.get("shift_type")]
+
+		self.assertEqual(shown(), ([holiday], [self.night]))
+		self.assertEqual(frappe.get_hooks("override_whitelisted_methods")["hrms.api.roster.get_events"][-1],
+						 f"{get_events.__module__}.get_events")
+		self.roster(NEXT, {employee: {5: "OFF"}})
+		self.assertIn(off, shown()[0])
+
+	def test_a_row_taken_out_gets_the_old_shift_back_a_cleared_cell_does_not(self):
 		employee, other = self.employee(), self.employee()
 		for e in (employee, other):
 			self.assign_shift(e, self.old, self.d(1), self.d(4))
 		doc = self.roster(NEXT, {e: {1: "RCD", 2: "RCD", 3: "RCD"} for e in (employee, other)})
 		self.fill(doc, {employee: {1: "RCD", 2: "RCD"}})
 		doc.save()
-		self.assertEqual([self.on(employee, self.d(n)) for n in (1, 2, 3, 4)], [self.day_shift] * 2 + [self.old] * 2)
+		self.assertEqual([self.on(employee, self.d(n)) for n in (1, 2, 3, 4)], [self.day_shift] * 2 + [None] * 2)
 		self.assertEqual({self.on(other, self.d(n)) for n in (1, 2, 3, 4)}, {self.old})
 
 	def test_deleting_the_roster_gives_the_old_shifts_back(self):
@@ -111,7 +164,8 @@ class TestRosterOverride(SchedulingTestCase):
 		first = self.roster(NEXT, {employee: {n: "RCD" for n in range(1, 6)}})
 		self.roster(NEXT, {employee: {2: "RCN", 3: "OFF"}})
 		self.assertEqual([self.on(employee, self.d(n)) for n in range(1, 6)],
-						 [self.day_shift, self.night, None, self.day_shift, self.day_shift])
+						 [self.day_shift, self.night, self.night, self.day_shift, self.day_shift])
+		self.assertFalse(any(start <= self.d(3) <= end for _s, start, end in self.active(employee)))
 		frappe.db.set_value("Shift Roster", first.name, "modified", add_days(today(), -1), update_modified=False)
 		self.assertEqual(roster.rostered_days(employee, NEXT.year)[self.d(3)], "OFF")
 		self.assertEqual(roster.rostered_days(employee, NEXT.year)[self.d(2)], "RCN")
@@ -136,7 +190,8 @@ class TestRosterOverride(SchedulingTestCase):
 		self.roster(NEXT, {employee: {2: "RCD", 3: "OFF"}})
 		schedule.reload()
 		generator.generate(schedule)
-		self.assertEqual([self.on(employee, self.d(n)) for n in (1, 2, 3, 4)], [self.old, self.day_shift, None, self.old])
+		self.assertEqual([self.on(employee, self.d(n)) for n in (1, 2, 3, 4)], [self.old, self.day_shift, self.day_shift, self.old])
+		self.assertFalse(any(start <= self.d(3) <= end for _s, start, end in self.active(employee)))
 
 	def test_a_month_with_punches_can_be_rostered_again(self):
 		employee = self.employee()
@@ -160,7 +215,8 @@ class TestRosterOverride(SchedulingTestCase):
 		mark_expired_shift_assignments_as_inactive()
 		self.assertEqual(self.active(employee), [])
 		self.assertEqual([self.on(employee, date(2026, 9, n)) for n in (1, 7, 8, 9, 10)],
-						 [self.day_shift] * 3 + [self.night, self.old])
+						 [self.day_shift] * 3 + [None, None])
+		self.assertEqual(self.on(employee, date(2026, 8, 31)), self.old)
 		for clock in ("07:00", "15:00"):
 			self.punch(employee, datetime.fromisoformat(f"2026-09-07 {clock}:00"))
 		reprocess_attendance("2026-09-07", "2026-09-07", employee)

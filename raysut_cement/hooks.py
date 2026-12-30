@@ -280,6 +280,7 @@ scheduler_events = {
 override_whitelisted_methods = {
 	"crosschex_cloud.api.attendance.make_attendace": f"{CROSSCHEX}.crosschex_cloud.api.attendance.make_attendace",
 	"frappe.apps.get_apps": "raysut_cement.raysut_cement.settings.get_apps",
+	"hrms.api.roster.get_events": "raysut_cement.raysut_cement.scheduling.hrms_roster.get_events",
 }
 
 fixtures = [

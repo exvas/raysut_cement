@@ -77,7 +77,7 @@ function render(frm) {
 				.map((d) => {
 					const code = r[`d${d.date()}`] || "";
 					const cls = code === OFF ? "rr-off" : code ? "rr-on" : "";
-					return `<td class="rr-cell ${cls}" data-row="${r.name}" data-day="${d.date()}" title="${frappe.utils.escape_html(code_title(frm, code) || __("No change"))}">${frappe.utils.escape_html(code)}</td>`;
+					return `<td class="rr-cell ${cls}" data-row="${r.name}" data-day="${d.date()}" title="${frappe.utils.escape_html(code_title(frm, code) || __("Nothing assigned"))}">${frappe.utils.escape_html(code)}</td>`;
 				})
 				.join("");
 			const warn = weeks.some((n) => n === 0);
@@ -105,7 +105,7 @@ function render(frm) {
 			.rr-emp { min-width: 200px; }
 			.rr-remove { cursor: pointer; font-size: 16px; }
 		</style>
-		<p class="text-muted small">${legend ? `${__("Codes")}: ${legend} · <b>OFF</b> ${__("weekly off")} · ${__("empty = no change")}` : __("No roster codes on this company's Shift Types yet.")}</p>
+		<p class="text-muted small">${legend ? `${__("Codes")}: ${legend} · <b>OFF</b> ${__("weekly off")} · ${__("empty = nothing assigned")}` : __("No roster codes on this company's Shift Types yet.")}</p>
 		<div class="rr-wrap"><table class="rr-table">
 			<thead><tr><th><input type="checkbox" class="rr-pick-all"></th><th>${__("Employee")} (${rows.length})</th>${head}<th>${__("Off / week")}</th><th></th></tr></thead>
 			<tbody>${body || `<tr><td colspan="${days.length + 4}" class="text-muted">${__("No employees yet: Roster > Get Employees")}</td></tr>`}</tbody>
@@ -140,7 +140,7 @@ function week_offs(frm, r, days) {
 }
 
 function edit_cell(frm, $td) {
-	const options = [["", __("No change")], [OFF, __("Off")], ...(frm.roster_codes || []).map((c) => [c.code, `${c.code} - ${c.shift}`])];
+	const options = [["", __("Nothing assigned")], [OFF, __("Off")], ...(frm.roster_codes || []).map((c) => [c.code, `${c.code} - ${c.shift}`])];
 	const current = $td.text();
 	const $select = $(`<select class="form-control input-xs">${options
 		.map(([v, label]) => `<option value="${frappe.utils.escape_html(v)}" ${v === current ? "selected" : ""}>${frappe.utils.escape_html(label)}</option>`)

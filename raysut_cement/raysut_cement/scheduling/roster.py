@@ -4,14 +4,15 @@
 """Shift Roster: a month sheet of who works which shift on which day, and which days are OFF.
 
 Each cell holds a roster code (A, B, C, D, N, G..., the Shift Type's Roster Code for the roster's
-company) or OFF; an empty cell leaves that day as it was (the employee's default shift and usual
-weekly offs). Saving the roster:
+company) or OFF; an empty cell assigns nothing (the usual weekly offs stay). Saving the roster:
 
 - creates a submitted Shift Assignment for every run of days on the same shift (the previous ones
   this roster made are removed first, so the roster can be edited and saved again any time);
-- wins over any assignment already on its filled days, by hand, from a pattern or another roster: that
-  one is set Inactive (Replaced By Roster says by which) and its days outside the roster go on in a
-  copy. A cell or row cleared later, or the roster deleted, gives those days their old shift back;
+- cuts off the shift the employee had, assigned by hand or as Default Shift, from the first filled day:
+  it does not come back on OFF days, empty cells or after the month. The old assignment is set Inactive
+  (Replaced By Roster says by which), a copy keeps the days before, and the Default Shift is emptied;
+- wins over a pattern's or another roster's shifts on its filled days only;
+- gives the old shift back when the employee is taken out or the roster is deleted;
 - gives each rostered employee a holiday list of their own for the year, "Roster <employee> <year>":
   their usual weekly offs and public holidays outside rostered days, and exactly the OFF days within
   them. So an OFF day is never absent, work on it is OT2, and late / early / under time skip it;
@@ -30,6 +31,7 @@ from raysut_cement.raysut_cement.attendance.windows import assignments_in_force
 from raysut_cement.raysut_cement.scheduling.generator import merge_consecutive
 
 OFF = "OFF"
+MAX_DATE = datetime.date(9999, 12, 31)
 ROSTER_PREFIX = "Roster "
 DAY_FIELDS = [f"d{n}" for n in range(1, 32)]
 
@@ -147,7 +149,7 @@ def apply(roster):
 		frappe.db.savepoint("roster_row")
 		try:
 			remove_assignments(roster.name, employee)
-			give_back(roster.name, employee, set(was) - set(filled))
+			give_back(roster.name, employee, set(was), set(filled))
 			replaced = make_way(roster.name, employee, set(filled))
 			shifts = runs(filled, codes)
 			for shift, start, end in shifts:
@@ -183,50 +185,102 @@ def submit_assignment(doc):
 
 
 def make_way(roster, employee, days):
-	"""Disable every assignment on these days; its other days go on in copies. Returns how many."""
+	"""Disable every assignment on these days. One made by hand, or the default shift, is cut off: it
+	ends the day before the first of them. Another roster's or a pattern's goes on around them.
+	Returns how many."""
 	if not days:
 		return 0
-	found = [
-		a for a in assignments_in_force([employee], min(days), max(days))
-		if any(a.start_date <= day and (not a.end_date or day <= a.end_date) for day in days)
-	]
+	first = min(days)
+	default = default_to_assignment(roster, employee, first)
+	found = [a for a in assignments_in_force([employee], first, max(days)) if any(is_on(a, day) for day in days)]
 	for a in found:
 		frappe.db.set_value("Shift Assignment", a.name, {"status": "Inactive", "custom_replaced_by_roster": roster})
 	for a in found:
-		for start, end in ranges_without(a.start_date, a.end_date, days):
+		taken = merge_consecutive(days) if is_generated(a) else [(first, None)]
+		for start, end in subtract(a.start_date, a.end_date, taken):
 			copy_assignment(a.name, start, end, a.status)
-	return len(found)
+	return len(found) + default
 
 
-def give_back(roster, employee, days):
-	"""Days this roster no longer fills go back to the shift it had replaced, where nothing else is."""
-	if not days:
+def default_to_assignment(roster, employee, first):
+	"""Only what is assigned may apply from the roster on, also in HRMS, which reads the employee's
+	Default Shift: it becomes an assignment up to the day before, and the field is emptied."""
+	default, joined, company = frappe.db.get_value("Employee", employee, ["default_shift", "date_of_joining", "company"])
+	if not default:
+		return 0
+	start = min(joined or first, first)
+	doc = frappe.get_doc({
+		"doctype": "Shift Assignment", "employee": employee, "company": company, "shift_type": default,
+		"start_date": start, "status": "Inactive",
+	})
+	submit_assignment(doc)
+	doc.db_set("custom_replaced_by_roster", roster)
+	if start < first:
+		last = add_days(first, -1)
+		for piece in subtract(start, last, taken_ranges(roster, employee, start, last)):
+			copy_assignment(doc.name, *piece)
+	frappe.db.set_value("Employee", employee, "default_shift", None)
+	frappe.get_doc("Employee", employee).add_comment(
+		"Info", _("Default Shift {0} ended before {1}: shifts come from {2}").format(default, first, roster)
+	)
+	return 1
+
+
+def give_back(roster, employee, was, now):
+	"""The days this roster filled (was) and no longer fills (now) go back to the shift it replaced,
+	where nothing else is assigned. A shift that was cut off returns only up to the new first day."""
+	freed = set(was) - set(now)
+	if not freed:
 		return
 	for a in frappe.get_all(
 		"Shift Assignment",
 		{"employee": employee, "docstatus": 1, "custom_replaced_by_roster": roster},
-		["name", "start_date", "end_date"], order_by="creation desc",
+		["name", "start_date", "end_date", "custom_shift_roster", "shift_pattern_assignment"], order_by="creation desc",
 	):
-		taken = assignments_in_force([employee], min(days), max(days))
-		free = [
-			day for day in days
-			if a.start_date <= day and (not a.end_date or day <= a.end_date)
-			and not any(t.start_date <= day and (not t.end_date or day <= t.end_date) for t in taken)
-		]
-		for start, end in merge_consecutive(free):
-			copy_assignment(a.name, start, end)
+		if is_generated(a):
+			ranges = merge_consecutive([day for day in freed if is_on(a, day)])
+		else:
+			start, end = max(a.start_date, min(was)), a.end_date
+			if now:
+				last = add_days(min(now), -1)
+				end = min(end, last) if end else last
+			ranges = [(start, end)] if not end or start <= end else []
+		for start, end in ranges:
+			for piece in subtract(start, end, taken_ranges(roster, employee, start, end, not is_generated(a))):
+				copy_assignment(a.name, *piece)
 
 
-def ranges_without(start, end, days):
-	"""(start, end) of what is left of a range, open-ended when end is None, without these days."""
-	out = []
-	for day in sorted(d for d in days if d >= start and (not end or d <= end)):
-		if day > start:
-			out.append((start, day - datetime.timedelta(days=1)))
-		start = day + datetime.timedelta(days=1)
-	if not end or start <= end:
-		out.append((start, end))
-	return out
+def taken_ranges(roster, employee, start, end, cut_off=False):
+	"""What else is assigned in the range: assignments, and the days (OFF too) of other rosters; with
+	cut_off, everything from the first such day on."""
+	others = [day for _e, day in rostered([employee], start, end, skip=roster)]
+	ranges = [(a.start_date, a.end_date) for a in assignments_in_force([employee], start, end or MAX_DATE)]
+	return ranges + ([(min(others), None)] if others and cut_off else merge_consecutive(others))
+
+
+def is_generated(assignment):
+	return bool(assignment.custom_shift_roster or assignment.shift_pattern_assignment)
+
+
+def is_on(assignment, day):
+	return assignment.start_date <= day and (not assignment.end_date or day <= assignment.end_date)
+
+
+def subtract(start, end, taken):
+	"""What is left of a range without the taken ones; an end of None is open."""
+	left = [(start, end)]
+	for t_start, t_end in taken:
+		out = []
+		for s, e in left:
+			if (t_end and t_end < s) or (e and t_start > e):
+				out.append((s, e))
+				continue
+			if t_start > s:
+				out.append((s, add_days(t_start, -1)))
+			if t_end and (not e or t_end < e):
+				out.append((add_days(t_end, 1), e))
+		left = out
+	return sorted(left, key=lambda r: r[0])
 
 
 def copy_assignment(name, start, end, status="Active"):
@@ -293,28 +347,36 @@ def clear_absents(employee, off_days):
 # ---------------------------------------------------------------- holiday lists
 
 
-def rostered_days(employee, year):
-	"""date -> code over every roster of the employee in the year (the latest saved roster wins)."""
-	out = {}
-	for r in frappe.get_all(
+def rostered(employees, from_date, to_date=None, skip=None):
+	"""{(employee, date): code} of the filled cells of every roster in the range (to_date None: no
+	end), but skip; the roster saved last wins. employees None: everyone."""
+	conditions = {"to_date": (">=", from_date)}
+	if to_date:
+		conditions["from_date"] = ("<=", to_date)
+	rosters = {
+		r.name: r for r in frappe.get_all("Shift Roster", conditions, ["name", "from_date", "to_date", "modified"]) if r.name != skip
+	}
+	filters = {"parenttype": "Shift Roster", "parent": ("in", list(rosters))}
+	if employees is not None:
+		filters["employee"] = ("in", list(employees) or [""])
+	if not rosters:
+		return {}
+	rows = frappe.get_all(
 		"Shift Roster Employee",
-		filters={"employee": employee, "parenttype": "Shift Roster"},
-		fields=["parent", *DAY_FIELDS],
-	):
-		roster = frappe.db.get_value("Shift Roster", r.parent, ["from_date", "to_date", "modified"], as_dict=True)
-		if not roster or getdate(roster.from_date).year > year or getdate(roster.to_date).year < year:
-			continue
-		for n, field in enumerate(DAY_FIELDS, 1):
-			code = (r.get(field) or "").strip().upper()
-			if not code:
-				continue
-			try:
-				day = getdate(roster.from_date).replace(day=n)
-			except ValueError:
-				continue  # day 31 of a 30-day month
-			if day.year == year and (day not in out or roster.modified > out[day][0]):
-				out[day] = (roster.modified, code)
-	return {day: code for day, (_m, code) in out.items()}
+		filters=filters,
+		fields=["parent", "employee", *DAY_FIELDS],
+	)
+	out = {}
+	for row in sorted(rows, key=lambda r: rosters[r.parent].modified):
+		for day, code in cells(row, days_of(rosters[row.parent])).items():
+			if day >= getdate(from_date) and (not to_date or day <= getdate(to_date)):
+				out[(row.employee, day)] = code
+	return out
+
+
+def rostered_days(employee, year):
+	"""date -> code over every roster of the employee in the year (the roster saved last wins)."""
+	return {day: code for (_e, day), code in rostered([employee], f"{year}-01-01", f"{year}-12-31").items()}
 
 
 def base_list(employee, year, company):
@@ -465,7 +527,7 @@ def download_excel(roster):
 	for code, shift in sorted(codes_for(doc.company).items()):
 		codes.append([code, shift])
 	codes.append([OFF, "Weekly off / rest day"])
-	codes.append(["(empty)", "No change: default shift and usual weekly off"])
+	codes.append(["(empty)", "Nothing assigned"])
 	out = io.BytesIO()
 	wb.save(out)
 	frappe.response["filename"] = f"Shift Roster {doc.company} {getdate(doc.from_date).strftime('%b %Y')}.xlsx"

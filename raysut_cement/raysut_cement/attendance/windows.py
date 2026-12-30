@@ -81,6 +81,9 @@ def shift_window(shift, day):
 	)
 
 
+OFF_REACH = 7  # days either side of an OFF day to look for the rostered shift
+
+
 def assignments_in_force(employees, from_date, to_date):
 	"""Submitted Shift Assignments that count in the range, the one to prefer first: the Active ones,
 	then those HRMS set Inactive only because they ended (its daily job, two days after). Not those a
@@ -95,7 +98,10 @@ def assignments_in_force(employees, from_date, to_date):
 			"custom_replaced_by_roster": ("is", "not set"),
 		},
 		or_filters=[["end_date", "is", "not set"], ["end_date", ">=", from_date]],
-		fields=["name", "employee", "shift_type", "start_date", "end_date", "status"],
+		fields=[
+			"name", "employee", "shift_type", "start_date", "end_date", "status", "custom_shift_roster",
+			"shift_pattern_assignment",
+		],
 		order_by="start_date desc, creation desc",
 	)
 	rows = [a for a in rows if a.status == "Active" or (a.end_date and a.end_date < expired_before)]
@@ -104,7 +110,10 @@ def assignments_in_force(employees, from_date, to_date):
 
 def shifts_by_day(shifts, from_date, to_date, employee=None):
 	"""{(employee, date): shift name} for days whose shift (Shift Assignment, else default) is in shifts.
+	A roster's OFF day has none assigned; work on it is counted by the shift rostered next to it.
 	employee: one, a list, or None for everyone active."""
+	from raysut_cement.raysut_cement.scheduling.roster import OFF, rostered  # it uses this module
+
 	employee_filters = {"status": "Active"}
 	if employee:
 		employee_filters["name"] = ("in", [employee] if isinstance(employee, str) else list(employee))
@@ -117,8 +126,21 @@ def shifts_by_day(shifts, from_date, to_date, employee=None):
 	if not employees:
 		return {}
 	assignments = defaultdict(list)
-	for a in assignments_in_force(list(employees), from_date, to_date):
+	near_from, near_to = add_days(getdate(from_date), -OFF_REACH), add_days(getdate(to_date), OFF_REACH)
+	for a in assignments_in_force(list(employees), near_from, near_to):
 		assignments[a.employee].append(a)
+	cells = rostered(employees, near_from, near_to)
+
+	def assigned_on(employee, day):
+		return next(
+			(a.shift_type for a in assignments[employee] if a.start_date <= day and (not a.end_date or a.end_date >= day)), None
+		)
+
+	def shift_beside(employee, off_day):
+		for step in [*range(-1, -OFF_REACH - 1, -1), *range(1, OFF_REACH + 1)]:
+			day = add_days(off_day, step)
+			if cells.get((employee, day), OFF) != OFF and (shift := assigned_on(employee, day)):
+				return shift
 
 	result = {}
 	day = getdate(from_date)
@@ -128,10 +150,9 @@ def shifts_by_day(shifts, from_date, to_date, employee=None):
 				e.relieving_date and day > getdate(e.relieving_date)
 			):
 				continue
-			assigned = next(
-				(a for a in assignments[e.name] if a.start_date <= day and (not a.end_date or a.end_date >= day)), None
-			)
-			shift = assigned.shift_type if assigned else e.default_shift
+			shift = assigned_on(e.name, day)
+			if not shift:
+				shift = shift_beside(e.name, day) if cells.get((e.name, day)) == OFF else e.default_shift
 			if shift in shifts:
 				result[(e.name, day)] = shift
 		day += timedelta(days=1)
@@ -216,14 +237,18 @@ def link_punch(punch, shift, day, **extra):
 
 def link_night_punches(from_date, to_date, employee=None):
 	"""Before a run: the unmarked punches of employees on nights, linked to the day they belong to.
-	HRMS decides on arrival, by the clock alone, and gives a night's check-out to the next day's shift."""
+	HRMS decides on arrival, by the clock alone, and gives a night's check-out to the next day's shift.
+	Those who worked a roster's OFF day too: HRMS finds no shift for it, and the hours are OT2."""
+	from raysut_cement.raysut_cement.scheduling.roster import OFF, rostered
+
 	shifts = get_shifts()
 	nights = {name for name, shift in shifts.items() if is_night(shift)}
-	if not nights:
-		return
 	from_date = add_days(getdate(from_date), -1)
+	off = {emp for (emp, _day), code in rostered([employee] if employee else None, from_date, to_date).items() if code == OFF}
+	if not nights and not off:
+		return
 	schedule = shifts_by_day(shifts, from_date, to_date, employee)
-	employees = {emp for (emp, _day), name in schedule.items() if name in nights}
+	employees = {emp for (emp, _day), name in schedule.items() if name in nights or emp in off}
 	owned = assign_punches(schedule, shifts, get_punches(employees, from_date, to_date))
 	marked = {
 		(a.employee, a.attendance_date)

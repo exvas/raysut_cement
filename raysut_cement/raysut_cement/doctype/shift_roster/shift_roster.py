@@ -36,7 +36,7 @@ class ShiftRoster(Document):
 		for row in self.employees:
 			roster.remove_assignments(self.name, row.employee)
 			# the shifts it had replaced apply again
-			roster.give_back(self.name, row.employee, set(roster.cells(row, roster.days_of(self))))
+			roster.give_back(self.name, row.employee, set(roster.cells(row, roster.days_of(self))), set())
 
 	def after_delete(self):
 		# without this roster, its days go back to the usual weekly offs
