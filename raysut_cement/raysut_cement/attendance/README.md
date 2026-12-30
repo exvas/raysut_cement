@@ -49,6 +49,11 @@ evening punch. An evening punch on a day shift is never paired with the next mor
 assignment or an employee's holiday list, it gives the punches to their days again and marks the days
 that differ (a day that is no longer off moves from OT2 to OT1, and the other way). Days that are still right, leaves, attendance entered by hand and days not over yet stay as they are.
 
+**A saved Shift Roster wins** over any shift assignment already on its filled days. The old one is set
+Inactive (see *Replaced By Roster* on it) and keeps applying on the days the roster does not fill. For
+days already past, run Re-process after changing the roster. Assignments HRMS set Inactive because they
+ended still count for their days.
+
 The report **Punches to Review** lists what no attendance counts: punches without a shift or outside
 the window, possible night shifts, and punches missing from a day already marked.
 

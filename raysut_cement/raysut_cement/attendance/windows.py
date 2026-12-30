@@ -81,6 +81,27 @@ def shift_window(shift, day):
 	)
 
 
+def assignments_in_force(employees, from_date, to_date):
+	"""Submitted Shift Assignments that count in the range, the one to prefer first: the Active ones,
+	then those HRMS set Inactive only because they ended (its daily job, two days after). Not those a
+	Shift Roster replaced, nor one disabled before its end."""
+	expired_before = add_days(getdate(), -1)
+	rows = frappe.get_all(
+		"Shift Assignment",
+		filters={
+			"docstatus": 1,
+			"employee": ("in", employees),
+			"start_date": ("<=", to_date),
+			"custom_replaced_by_roster": ("is", "not set"),
+		},
+		or_filters=[["end_date", "is", "not set"], ["end_date", ">=", from_date]],
+		fields=["name", "employee", "shift_type", "start_date", "end_date", "status"],
+		order_by="start_date desc, creation desc",
+	)
+	rows = [a for a in rows if a.status == "Active" or (a.end_date and a.end_date < expired_before)]
+	return sorted(rows, key=lambda a: a.status != "Active")
+
+
 def shifts_by_day(shifts, from_date, to_date, employee=None):
 	"""{(employee, date): shift name} for days whose shift (Shift Assignment, else default) is in shifts.
 	employee: one, a list, or None for everyone active."""
@@ -96,18 +117,7 @@ def shifts_by_day(shifts, from_date, to_date, employee=None):
 	if not employees:
 		return {}
 	assignments = defaultdict(list)
-	for a in frappe.get_all(
-		"Shift Assignment",
-		filters={
-			"docstatus": 1,
-			"status": "Active",
-			"employee": ("in", list(employees)),
-			"start_date": ("<=", to_date),
-		},
-		or_filters=[["end_date", "is", "not set"], ["end_date", ">=", from_date]],
-		fields=["employee", "shift_type", "start_date", "end_date"],
-		order_by="start_date desc",
-	):
+	for a in assignments_in_force(list(employees), from_date, to_date):
 		assignments[a.employee].append(a)
 
 	result = {}

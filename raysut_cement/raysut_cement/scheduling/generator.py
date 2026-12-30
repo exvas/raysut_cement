@@ -46,6 +46,8 @@ def resolve_employees(assignment):
 
 def generate(assignment, from_date=None):
 	"""Create or extend Shift Assignments from `from_date` (default today) up to the horizon."""
+	from raysut_cement.raysut_cement.scheduling.roster import OFF, rostered_days  # it uses this module
+
 	if assignment.docstatus != 1 or assignment.status != "Active":
 		return
 
@@ -72,12 +74,15 @@ def generate(assignment, from_date=None):
 
 		own = existing_assignments(emp.name, emp_start, emp_end, assignment.name)
 		manual = existing_assignments(emp.name, emp_start, emp_end, None)
+		rostered = {**rostered_days(emp.name, emp_start.year), **rostered_days(emp.name, emp_end.year)}
 		wanted = defaultdict(list)  # timetable -> dates
 		for offset in range(date_diff(emp_end, emp_start) + 1):
 			date = add_days(emp_start, offset)
 			for timetable in timetables_for_date(pattern, assignment.start_date, date, slots):
 				if any(covers(sa, date, timetable) for sa in own):
 					continue
+				if rostered.get(getdate(date)) == OFF:
+					continue  # a Shift Roster wins over the pattern
 				blocking = [m for m in manual if covers(m, date) and (not allow_multiple or has_overlapping_timings(m.shift_type, timetable))]
 				if blocking:
 					log.append((emp.name, date, _("Manual Shift Assignment {0} on this date").format(blocking[0].name)))
